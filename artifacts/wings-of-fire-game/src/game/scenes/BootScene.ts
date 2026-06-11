@@ -5,266 +5,373 @@ import Phaser from "phaser";
    No external assets needed.
 ────────────────────────────────────────────────────────── */
 
-function make(scene: Phaser.Scene, w: number, h: number) {
-  return scene.make.graphics({ x: 0, y: 0, add: false });
+// ── Drawing helpers ─────────────────────────────────────────────
+
+/** Wraps a Graphics object with mirroring helpers for left/right dragon variants */
+function makePen(g: Phaser.GameObjects.Graphics, W: number, facingRight: boolean) {
+  /** Mirror a rect x so the drawing flips horizontally */
+  const fr = (x: number, w: number) => (facingRight ? x : W - x - w);
+  /** Mirror a point x */
+  const fp = (x: number) => (facingRight ? x : W - 1 - x);
+
+  return {
+    color(c: number, a = 1) { g.fillStyle(c, a); },
+    rect(x: number, y: number, w: number, h: number) {
+      g.fillRect(fr(x, w), y, w, h);
+    },
+    tri(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) {
+      g.fillTriangle(fp(x1), y1, fp(x2), y2, fp(x3), y3);
+    },
+  };
 }
 
-// ── draw helpers ───────────────────────────────────────────
+// ── Dragon sprite (32 × 48) ──────────────────────────────────────
+//
+//  Layout when facing RIGHT:
+//
+//     [wing]  [neck][HEAD──snout──jaw]
+//     [wing]  [body               ]
+//     [tail]  [legs]     [legs]
+//
+//  Horn:  x=15-20, y=0-3   (back of head)
+//  Head:  x=13-28, y=2-13
+//  Snout: x=22-31, y=4-10  (upper jaw)
+//  LJaw:  x=20-30, y=9-14  (lower jaw, teeth at y=13-16)
+//  Eye:   x=22-27, y=4-8
+//  Neck:  x=13-21, y=8-20
+//  Body:  x=7-23,  y=18-35
+//  Wing:  x=0-14,  y=2-34  (large 3-lobe bat wing)
+//  FLeg:  x=9-14,  y=34-45
+//  BLeg:  x=18-23, y=34-45
+//  Tail:  x=0-10,  y=28-46 (behind body, dorsal spines)
 
-function drawDragonBody(
+function drawDragon(
   g: Phaser.GameObjects.Graphics,
   primary: number,
   dark: number,
-  wingColor: number,
+  belly: number,
   eyeColor: number,
-  facingRight: boolean
+  facingRight: boolean,
+  attacking = false,
+  fireColor = 0xFF6600,
+  dead = false,
 ) {
-  const fx = facingRight ? 1 : -1;
-  const ox = facingRight ? 0 : 31; // x-offset for flipping
+  if (dead) { drawDeadDragon(g, primary, dark); return; }
 
-  const px = (x: number) => (facingRight ? x : 31 - x);
+  const pen = makePen(g, 32, facingRight);
 
-  // Wing (behind body)
-  g.fillStyle(wingColor);
-  g.fillTriangle(px(2), 8, px(11), 4, px(11), 26);
+  // ── 1. WING (large 3-lobe bat wing, behind body) ─────────────
+  pen.color(dark);
+  // Wing webbing — darker outline lobe shapes
+  pen.tri(13, 19,  0, 2,   2, 24);   // main lobe outline
+  pen.tri(13, 19,  2, 0,   6, 18);   // top lobe outline
+  pen.tri(13, 21,  0, 26,  5, 34);   // bottom lobe outline
 
-  // Body
+  pen.color(belly);
+  // Wing membrane — slightly lighter inner fill
+  pen.tri(13, 20,  1, 4,   3, 23);
+  pen.tri(13, 20,  3, 1,   6, 18);
+  pen.tri(13, 21,  1, 27,  5, 33);
+
+  // Wing bone "fingers" (dark lines from attachment point)
+  pen.color(dark);
+  pen.rect(0, 10, 2, 1);    // horizontal vein
+  pen.rect(3, 5,  2, 1);    // upper vein
+  pen.rect(1, 28, 2, 1);    // lower vein
+
+  // ── 2. BODY ──────────────────────────────────────────────────
+  pen.color(primary);
+  pen.rect(7, 18, 17, 18);   // main torso
+
+  // Belly stripe (lighter)
+  pen.color(belly);
+  pen.rect(10, 20, 10, 15);
+
+  // Dorsal spines along back
+  pen.color(dark);
+  pen.tri(15, 18, 13, 13, 17, 18);  // spine 1
+  pen.tri(19, 18, 17, 14, 21, 18);  // spine 2
+  pen.tri(22, 18, 20, 15, 24, 18);  // spine 3
+
+  // Scale texture dots
+  pen.color(dark);
+  pen.rect(9,  22, 2, 2);
+  pen.rect(13, 25, 2, 2);
+  pen.rect(9,  29, 2, 2);
+  pen.rect(17, 22, 2, 2);
+  pen.rect(20, 26, 2, 2);
+
+  // ── 3. NECK ──────────────────────────────────────────────────
+  pen.color(primary);
+  pen.rect(13, 8, 9, 13);    // neck column
+
+  // Neck underside lighter
+  pen.color(belly);
+  pen.rect(15, 10, 5, 10);
+
+  // ── 4. HEAD ──────────────────────────────────────────────────
+  // Upper skull / cranium
+  pen.color(primary);
+  pen.rect(12, 2, 14, 10);   // main head block
+
+  // HORN (pointing up-back from skull)
+  pen.color(dark);
+  pen.tri(16, 2,  14, -3, 20, 2);   // main horn
+  pen.tri(21, 2,  20, -1, 24, 2);   // small front horn nub
+
+  // Upper jaw / snout (extends forward)
+  pen.color(primary);
+  pen.rect(22, 4, 10, 5);    // upper jaw
+
+  // Lower jaw — slightly open (creating visible mouth gap)
+  pen.color(dark);
+  pen.rect(20, 9, 10, 5);    // lower jaw
+
+  // Teeth row (upper)
+  pen.color(0xF2F0D8);
+  pen.rect(22, 13, 2, 3);    // tooth 1
+  pen.rect(25, 13, 2, 3);    // tooth 2
+  pen.rect(28, 13, 2, 3);    // tooth 3
+
+  // Teeth row (lower, shorter)
+  pen.rect(23, 9, 1, 2);     // lower fang 1
+  pen.rect(26, 9, 1, 2);     // lower fang 2
+
+  // Nostril
+  pen.color(dark);
+  pen.rect(29, 5, 2, 2);
+
+  // Eyebrow ridge / brow
+  pen.color(dark);
+  pen.rect(22, 3, 6, 2);
+
+  // Eye (large, prominent)
+  pen.color(eyeColor);
+  pen.rect(22, 4, 6, 5);
+
+  // Pupil (vertical slit)
+  pen.color(0x000020);
+  pen.rect(24, 4, 2, 5);
+
+  // Eye shine
+  pen.color(0xFFFFFF);
+  pen.rect(22, 4, 1, 2);
+
+  // ── 5. LEGS ──────────────────────────────────────────────────
+  pen.color(primary);
+  pen.rect(9,  35, 5, 10);   // front leg
+  pen.rect(18, 35, 5, 10);   // back leg
+
+  // Knee bump
+  pen.color(dark);
+  pen.rect(9,  38, 2, 2);
+  pen.rect(22, 38, 2, 2);
+
+  // Front claws (3 toes)
+  pen.color(dark);
+  pen.rect(7,  44, 3, 4);    // front claw L
+  pen.rect(10, 44, 3, 4);    // front claw C
+  pen.rect(13, 44, 2, 3);    // front claw R (smaller)
+  // Back claws
+  pen.rect(17, 44, 2, 3);    // back claw L
+  pen.rect(19, 44, 3, 4);    // back claw C
+  pen.rect(22, 44, 3, 4);    // back claw R
+
+  // ── 6. TAIL ──────────────────────────────────────────────────
+  pen.color(primary);
+  pen.rect(4, 28, 8, 5);     // tail base (behind body)
+  pen.rect(0, 32, 6, 5);     // tail middle
+  pen.tri(0, 37, 0, 46, 5, 39);  // tail tip
+
+  // Tail dorsal spines
+  pen.color(dark);
+  pen.tri(8,  28, 6,  23, 10, 28);  // tail spine 1
+  pen.tri(5,  32, 3,  27,  7, 32);  // tail spine 2
+  pen.tri(2,  36, 0,  32,  4, 36);  // tail spine 3
+
+  // Tail underside
+  pen.color(belly);
+  pen.rect(1, 33, 4, 4);
+
+  // ── 7. ATTACK — fire breath ───────────────────────────────────
+  if (attacking) {
+    // Outer flame cone
+    pen.color(fireColor, 0.95);
+    pen.tri(28, 11, 32, 5, 32, 19);
+
+    // Mid flame
+    pen.color(0xFF9900, 0.9);
+    pen.tri(28, 12, 32, 7, 32, 17);
+
+    // Inner hot core
+    pen.color(0xFFFF44, 0.95);
+    pen.tri(29, 12, 32, 9, 32, 14);
+
+    // Glow from mouth
+    pen.color(fireColor, 0.4);
+    pen.rect(25, 9, 7, 5);
+  }
+}
+
+function drawDeadDragon(g: Phaser.GameObjects.Graphics, primary: number, dark: number) {
+  // Dragon collapsed on ground (32 × 20)
   g.fillStyle(primary);
-  g.fillRect(px(8) < px(22) ? px(8) : px(22), 16, 14, 18); // torso
+  g.fillRect(1, 8, 26, 8);    // body on ground
+  g.fillRect(0, 9, 10, 6);    // head / neck
+  g.fillRect(24, 4, 8, 5);    // tail curling up
 
-  // Neck
-  g.fillRect(px(10) < px(18) ? px(10) : px(18), 7, 9, 12);
-
-  // Head
-  g.fillRect(px(8) < px(22) ? px(8) : px(22), 1, 15, 10);
-
-  // Snout
+  // Legs crumpled
   g.fillStyle(dark);
-  if (facingRight) {
-    g.fillRect(20, 4, 9, 5);
-  } else {
-    g.fillRect(3, 4, 9, 5);
-  }
+  g.fillRect(8,  15, 4, 4);
+  g.fillRect(16, 15, 4, 4);
 
-  // Eye
-  g.fillStyle(eyeColor);
-  if (facingRight) g.fillRect(22, 3, 4, 3);
-  else g.fillRect(6, 3, 4, 3);
+  // Closed X eyes
+  g.fillStyle(0xFF2222);
+  g.fillRect(2, 10, 2, 2);
+  g.fillRect(4, 10, 2, 2);    // X eye
 
-  // Belly scales (lighter strip)
-  g.fillStyle(wingColor);
-  g.fillRect(px(12) < px(16) ? px(12) : px(16), 16, 5, 18);
-
-  // Front leg
-  g.fillStyle(primary);
-  if (facingRight) {
-    g.fillRect(9, 33, 5, 13);
-    g.fillRect(18, 33, 5, 13);
-  } else {
-    g.fillRect(8, 33, 5, 13);
-    g.fillRect(18, 33, 5, 13);
-  }
-
-  // Claws
   g.fillStyle(dark);
-  if (facingRight) {
-    g.fillRect(8, 43, 3, 5);
-    g.fillRect(11, 43, 3, 5);
-    g.fillRect(17, 43, 3, 5);
-    g.fillRect(20, 43, 3, 5);
-  } else {
-    g.fillRect(8, 43, 3, 5);
-    g.fillRect(11, 43, 3, 5);
-    g.fillRect(17, 43, 3, 5);
-    g.fillRect(20, 43, 3, 5);
-  }
-
-  // Tail
-  g.fillStyle(primary);
-  if (facingRight) {
-    g.fillTriangle(10, 28, 0, 42, 10, 40);
-  } else {
-    g.fillTriangle(22, 28, 32, 42, 22, 40);
-  }
+  g.fillRect(2, 12, 2, 2);
+  g.fillRect(4, 10, 2, 2);
 }
 
-function drawAttackFrame(
-  g: Phaser.GameObjects.Graphics,
-  primary: number,
-  dark: number,
-  wingColor: number,
-  eyeColor: number,
-  fireColor: number,
-  facingRight: boolean
-) {
-  drawDragonBody(g, primary, dark, wingColor, eyeColor, facingRight);
-
-  // Fire breath
-  g.fillStyle(fireColor);
-  if (facingRight) {
-    g.fillTriangle(26, 5, 32, 2, 32, 9);
-  } else {
-    g.fillTriangle(6, 5, 0, 2, 0, 9);
-  }
-  // Inner fire (brighter)
-  g.fillStyle(0xFFFF00);
-  if (facingRight) {
-    g.fillTriangle(26, 6, 31, 4, 31, 8);
-  } else {
-    g.fillTriangle(6, 6, 1, 4, 1, 8);
-  }
-}
-
-function drawHurtFrame(
-  g: Phaser.GameObjects.Graphics,
-  primary: number,
-  dark: number,
-  wingColor: number,
-  eyeColor: number,
-  facingRight: boolean
-) {
-  // Flash white tint — draw normally but offset slightly
-  drawDragonBody(g, 0xFFFFFF, 0xCCCCCC, 0xEEEEEE, eyeColor, facingRight);
-}
-
-function drawDeadFrame(g: Phaser.GameObjects.Graphics, primary: number) {
-  // Dragon lying on ground (32x16)
-  g.fillStyle(primary);
-  g.fillRect(2, 6, 28, 8);   // body on ground
-  g.fillRect(0, 8, 10, 5);   // head
-  g.fillRect(22, 4, 8, 4);   // tail up
-  // X eyes
-  g.fillStyle(0xFF0000);
-  g.fillRect(3, 9, 2, 2);
-  g.fillRect(5, 9, 2, 2);
-}
-
-// ── tile drawers ───────────────────────────────────────────
+// ── Tile drawers ────────────────────────────────────────────────
 
 function drawFloorTile(g: Phaser.GameObjects.Graphics) {
-  // Stone floor — dark gray base
-  g.fillStyle(0x5A5A6E);
+  g.fillStyle(0x565668);
   g.fillRect(0, 0, 32, 32);
-  // Stone brick pattern
-  g.fillStyle(0x4A4A5E);
-  g.fillRect(0, 0, 32, 1);
-  g.fillRect(0, 0, 1, 32);
-  g.fillRect(31, 0, 1, 32);
-  g.fillRect(0, 31, 32, 1);
-  // Highlight (top-left bevel)
-  g.fillStyle(0x6E6E82);
-  g.fillRect(1, 1, 30, 2);
-  g.fillRect(1, 1, 2, 30);
-  // Center grout lines
-  g.fillStyle(0x3A3A50);
-  g.fillRect(0, 15, 32, 2);
-  g.fillRect(15, 0, 2, 32);
-  // Mortar dot accents
-  g.fillStyle(0x7E7E92);
-  g.fillRect(6, 6, 3, 3);
-  g.fillRect(22, 6, 3, 3);
-  g.fillRect(6, 22, 3, 3);
-  g.fillRect(22, 22, 3, 3);
-}
 
-function drawBgTile(g: Phaser.GameObjects.Graphics) {
-  // Dark cave background
-  g.fillStyle(0x1A1A28);
-  g.fillRect(0, 0, 32, 32);
-  // Subtle rock texture
-  g.fillStyle(0x22222E);
-  g.fillRect(4, 8, 8, 6);
-  g.fillRect(16, 4, 10, 4);
-  g.fillRect(2, 22, 6, 8);
-  g.fillRect(20, 20, 10, 6);
+  // Grout lines
+  g.fillStyle(0x3A3A4E);
+  g.fillRect(0,  0, 32,  1);
+  g.fillRect(0, 16, 32,  1);
+  g.fillRect(0,  0,  1, 32);
+  g.fillRect(16, 0,  1, 32);
+
+  // Brick highlight (top-left bevel per brick)
+  g.fillStyle(0x72728A);
+  g.fillRect(1,  1, 14, 2);
+  g.fillRect(1,  1,  2, 14);
+  g.fillRect(17, 1, 14, 2);
+  g.fillRect(17, 1,  2, 14);
+  g.fillRect(1,  17, 14, 2);
+  g.fillRect(1,  17,  2, 14);
+  g.fillRect(17, 17, 14, 2);
+  g.fillRect(17, 17,  2, 14);
+
+  // Moss / detail flecks
+  g.fillStyle(0x44664A);
+  g.fillRect(5, 6, 2, 2);
+  g.fillRect(22, 20, 2, 2);
+  g.fillRect(10, 24, 2, 2);
 }
 
 function drawSpikeTile(g: Phaser.GameObjects.Graphics) {
-  // Base
+  // Base plate
   g.fillStyle(0x4A4A5E);
-  g.fillRect(0, 24, 32, 8);
-  // Spikes (5 triangles)
-  g.fillStyle(0xB8C4D4);
+  g.fillRect(0, 22, 32, 10);
+  g.fillStyle(0x333344);
+  g.fillRect(0, 30, 32, 2);
+
+  // 4 spikes
   for (let i = 0; i < 4; i++) {
     const bx = i * 8 + 1;
-    g.fillTriangle(bx, 24, bx + 4, 2, bx + 7, 24);
-  }
-  // Highlight on spikes
-  g.fillStyle(0xDEEAFA);
-  for (let i = 0; i < 4; i++) {
-    const bx = i * 8 + 2;
-    g.fillTriangle(bx, 22, bx + 2, 6, bx + 3, 22);
+    // Spike body
+    g.fillStyle(0x9AAABB);
+    g.fillTriangle(bx, 22, bx + 3, 0, bx + 6, 22);
+    // Highlight edge
+    g.fillStyle(0xCCDDEE);
+    g.fillTriangle(bx + 1, 20, bx + 3, 2, bx + 3, 20);
+    // Shadow edge
+    g.fillStyle(0x667788);
+    g.fillTriangle(bx + 3, 2, bx + 6, 22, bx + 3, 20);
   }
 }
 
 function drawDoor(g: Phaser.GameObjects.Graphics) {
-  // Archway/portal (32x64)
-  // Stone frame
-  g.fillStyle(0x5A5A6E);
+  // Stone arch frame
+  g.fillStyle(0x565668);
   g.fillRect(0, 0, 32, 64);
-  // Arch curve (fake it with rects)
-  g.fillStyle(0x3A3A50);
-  g.fillRect(4, 0, 24, 52);
-  // Portal glow (inner)
-  g.fillStyle(0x1A0A3A);
-  g.fillRect(6, 4, 20, 46);
-  // Portal shimmer layers
-  g.fillStyle(0x4400AA);
-  g.fillRect(7, 5, 18, 44);
-  g.fillStyle(0x6620CC);
-  g.fillRect(8, 8, 16, 38);
+
+  // Arch interior (dark) — 5 concentric frames
+  g.fillStyle(0x2A1A5E);
+  g.fillRect(4, 0, 24, 54);
+  g.fillStyle(0x3A1E7E);
+  g.fillRect(5, 0, 22, 52);
+  g.fillStyle(0x4A22A0);
+  g.fillRect(6, 2, 20, 48);
+  g.fillStyle(0x6628CC);
+  g.fillRect(7, 4, 18, 44);
   g.fillStyle(0x8840EE);
-  g.fillRect(10, 12, 12, 30);
-  // Bright center
-  g.fillStyle(0xBB88FF);
-  g.fillRect(12, 18, 8, 18);
-  g.fillStyle(0xDDCCFF);
-  g.fillRect(13, 22, 6, 10);
-  // Rune marks on frame
-  g.fillStyle(0x8840EE);
-  g.fillRect(1, 10, 3, 8);
-  g.fillRect(28, 10, 3, 8);
-  g.fillRect(1, 36, 3, 8);
-  g.fillRect(28, 36, 3, 8);
-  // Bottom threshold
-  g.fillStyle(0x6E6E82);
-  g.fillRect(0, 52, 32, 12);
-  g.fillStyle(0x4A4A5E);
-  g.fillRect(2, 54, 28, 8);
+  g.fillRect(9, 8, 14, 36);
+  g.fillStyle(0xAA66FF);
+  g.fillRect(11, 14, 10, 24);
+  // Bright center glow
+  g.fillStyle(0xDDBBFF);
+  g.fillRect(12, 20, 8, 12);
+  g.fillStyle(0xFFEEFF);
+  g.fillRect(13, 24, 6, 6);
+
+  // Door threshold
+  g.fillStyle(0x72728A);
+  g.fillRect(0, 52, 32, 6);
+  g.fillRect(2, 54, 28, 4);
+
+  // Rune marks on frame sides
+  g.fillStyle(0xAA66FF);
+  g.fillRect(1, 12, 3, 6);
+  g.fillRect(1, 32, 3, 6);
+  g.fillRect(28, 12, 3, 6);
+  g.fillRect(28, 32, 3, 6);
+
+  // Arch key-stone top
+  g.fillStyle(0x72728A);
+  g.fillRect(12, 0, 8, 4);
+  g.fillStyle(0xAA66FF);
+  g.fillRect(14, 0, 4, 4);
 }
 
 function drawHealthGem(g: Phaser.GameObjects.Graphics) {
-  // Dragon egg / health gem (24x24)
-  // Egg shape with a golden shimmer
-  g.fillStyle(0xAA8800);
-  g.fillEllipse(12, 12, 20, 22);
+  // Golden dragon egg (24 × 24)
+  g.fillStyle(0x886600);
+  g.fillEllipse(12, 13, 18, 21);
+  g.fillStyle(0xCCA800);
+  g.fillEllipse(12, 13, 16, 19);
   g.fillStyle(0xFFCC00);
-  g.fillEllipse(12, 11, 16, 18);
-  g.fillStyle(0xFFEE88);
-  g.fillEllipse(9, 8, 8, 8);
+  g.fillEllipse(12, 12, 14, 17);
+  g.fillStyle(0xFFE666);
+  g.fillEllipse(11, 10, 10, 11);
+  // Crack pattern
+  g.fillStyle(0xCC9900);
+  g.fillRect(11, 8, 1, 4);
+  g.fillRect(12, 10, 3, 2);
   // Shine
-  g.fillStyle(0xFFFFCC);
-  g.fillRect(7, 6, 4, 3);
+  g.fillStyle(0xFFFBCC);
+  g.fillRect(8, 7, 4, 3);
 }
 
 function drawHPFull(g: Phaser.GameObjects.Graphics) {
-  // A scale/claw icon (24x24)
-  g.fillStyle(0x22BB44);
-  g.fillEllipse(12, 12, 18, 20);
-  g.fillStyle(0x44EE66);
-  g.fillEllipse(12, 11, 14, 16);
-  g.fillStyle(0xAAFFBB);
+  // Green dragon scale / gem (24 × 24)
+  g.fillStyle(0x116622);
+  g.fillEllipse(12, 12, 19, 21);
+  g.fillStyle(0x228844);
+  g.fillEllipse(12, 12, 16, 18);
+  g.fillStyle(0x44CC66);
+  g.fillEllipse(12, 11, 12, 14);
+  g.fillStyle(0x99FFAA);
   g.fillRect(8, 7, 5, 4);
 }
 
 function drawHPEmpty(g: Phaser.GameObjects.Graphics) {
-  g.fillStyle(0x333344);
-  g.fillEllipse(12, 12, 18, 20);
-  g.fillStyle(0x222233);
-  g.fillEllipse(12, 11, 14, 16);
+  g.fillStyle(0x222232);
+  g.fillEllipse(12, 12, 19, 21);
+  g.fillStyle(0x2A2A3E);
+  g.fillEllipse(12, 12, 16, 18);
+  g.fillStyle(0x1A1A2A);
+  g.fillEllipse(12, 11, 12, 14);
 }
 
-// ───────────────────────────────────────────────────────────
+// ── BootScene ────────────────────────────────────────────────────
 
 export default class BootScene extends Phaser.Scene {
   constructor() {
@@ -272,178 +379,72 @@ export default class BootScene extends Phaser.Scene {
   }
 
   create() {
-    // Floor tile
-    {
-      const g = make(this, 32, 32);
-      drawFloorTile(g);
-      g.generateTexture("tile-floor", 32, 32);
+    const genD = (key: string, w: number, h: number, draw: (g: Phaser.GameObjects.Graphics) => void) => {
+      const g = this.make.graphics({ x: 0, y: 0, add: false });
+      draw(g);
+      g.generateTexture(key, w, h);
       g.destroy();
-    }
+    };
 
-    // Background tile
-    {
-      const g = make(this, 32, 32);
-      drawBgTile(g);
-      g.generateTexture("tile-bg", 32, 32);
-      g.destroy();
-    }
+    // ── Tiles ──
+    genD("tile-floor",  32, 32, drawFloorTile);
+    genD("spike",       32, 32, drawSpikeTile);
+    genD("door",        32, 64, drawDoor);
+    genD("health-gem",  24, 24, drawHealthGem);
+    genD("hp-full",     24, 24, drawHPFull);
+    genD("hp-empty",    24, 24, drawHPEmpty);
 
-    // Spike tile
-    {
-      const g = make(this, 32, 32);
-      drawSpikeTile(g);
-      g.generateTexture("spike", 32, 32);
-      g.destroy();
-    }
-
-    // Door (32x64)
-    {
-      const g = make(this, 32, 64);
-      drawDoor(g);
-      g.generateTexture("door", 32, 64);
-      g.destroy();
-    }
-
-    // Health gem (24x24)
-    {
-      const g = make(this, 24, 24);
-      drawHealthGem(g);
-      g.generateTexture("health-gem", 24, 24);
-      g.destroy();
-    }
-
-    // HP icons
-    {
-      const g = make(this, 24, 24);
-      drawHPFull(g);
-      g.generateTexture("hp-full", 24, 24);
-      g.destroy();
-    }
-    {
-      const g = make(this, 24, 24);
-      drawHPEmpty(g);
-      g.generateTexture("hp-empty", 24, 24);
-      g.destroy();
-    }
-
-    // Player — teal SkyWing dragon
-    const P_PRIMARY = 0x2AAAB4;
-    const P_DARK    = 0x1A7A82;
-    const P_WING    = 0x1E8890;
-    const P_EYE     = 0xFFE066;
-
-    {
-      const g = make(this, 32, 48);
-      drawDragonBody(g, P_PRIMARY, P_DARK, P_WING, P_EYE, true);
-      g.generateTexture("player-idle-r", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawDragonBody(g, P_PRIMARY, P_DARK, P_WING, P_EYE, false);
-      g.generateTexture("player-idle-l", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawAttackFrame(g, P_PRIMARY, P_DARK, P_WING, P_EYE, 0xFF6600, true);
-      g.generateTexture("player-attack-r", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawAttackFrame(g, P_PRIMARY, P_DARK, P_WING, P_EYE, 0xFF6600, false);
-      g.generateTexture("player-attack-l", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawHurtFrame(g, P_PRIMARY, P_DARK, P_WING, P_EYE, true);
-      g.generateTexture("player-hurt-r", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawHurtFrame(g, P_PRIMARY, P_DARK, P_WING, P_EYE, false);
-      g.generateTexture("player-hurt-l", 32, 48);
-      g.destroy();
-    }
-    // Player dead (32x20 — lying down)
-    {
-      const g = make(this, 32, 20);
-      drawDeadFrame(g, P_PRIMARY);
-      g.generateTexture("player-dead", 32, 20);
-      g.destroy();
-    }
-
-    // Enemy — dark purple NightWing dragon
-    const E_PRIMARY = 0x5A2E8C;
-    const E_DARK    = 0x3A1A60;
-    const E_WING    = 0x4A2478;
-    const E_EYE     = 0xFF3333;
-
-    {
-      const g = make(this, 32, 48);
-      drawDragonBody(g, E_PRIMARY, E_DARK, E_WING, E_EYE, false);
-      g.generateTexture("enemy-idle-l", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawDragonBody(g, E_PRIMARY, E_DARK, E_WING, E_EYE, true);
-      g.generateTexture("enemy-idle-r", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawAttackFrame(g, E_PRIMARY, E_DARK, E_WING, E_EYE, 0xFF2200, false);
-      g.generateTexture("enemy-attack-l", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawAttackFrame(g, E_PRIMARY, E_DARK, E_WING, E_EYE, 0xFF2200, true);
-      g.generateTexture("enemy-attack-r", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 48);
-      drawHurtFrame(g, E_PRIMARY, E_DARK, E_WING, E_EYE, false);
-      g.generateTexture("enemy-hurt-l", 32, 48);
-      g.destroy();
-    }
-    {
-      const g = make(this, 32, 20);
-      drawDeadFrame(g, E_PRIMARY);
-      g.generateTexture("enemy-dead", 32, 20);
-      g.destroy();
-    }
-
-    // Background gradient (800x450)
-    {
-      const g = make(this, 800, 450);
-      // Deep cave background — dark blue/purple gradient
-      g.fillStyle(0x0A0A18);
+    // ── Background ──
+    genD("bg", 800, 450, (g) => {
+      g.fillStyle(0x0C0C1E);
       g.fillRect(0, 0, 800, 450);
-      // Subtle cave roof texture
-      g.fillStyle(0x0E0E22);
-      for (let x = 0; x < 800; x += 40) {
-        for (let y = 0; y < 100; y += 20) {
-          g.fillRect(x + (y % 40), y, 20, 10);
-        }
+      // cave ceiling stalactites
+      g.fillStyle(0x14142A);
+      for (let x = 0; x < 800; x += 44) {
+        g.fillTriangle(x, 0, x + 22, 0, x + 11, 28 + ((x * 7) % 18));
       }
-      g.generateTexture("bg", 800, 450);
-      g.destroy();
-    }
+      // cave floor bump
+      g.fillStyle(0x10101E);
+      g.fillRect(0, 380, 800, 70);
+      // faint rock textures
+      g.fillStyle(0x161628);
+      for (let i = 0; i < 20; i++) {
+        g.fillRect((i * 97) % 750, 100 + ((i * 53) % 250), 30 + (i * 13) % 40, 8);
+      }
+    });
 
-    // Platform hint (invisible, 1x1 for logic only)
-    {
-      const g = make(this, 1, 1);
-      g.fillStyle(0x000000, 0);
-      g.fillRect(0, 0, 1, 1);
-      g.generateTexture("blank", 1, 1);
-      g.destroy();
-    }
+    // ── Blank (1×1, used by particle emitter) ──
+    genD("blank", 2, 2, (g) => {
+      g.fillStyle(0xFFFFFF);
+      g.fillRect(0, 0, 2, 2);
+    });
+
+    // ── Player — teal SkyWing ──
+    const PP = 0x1FAABC;   // primary teal
+    const PD = 0x0D6E7A;   // dark teal
+    const PB = 0x33CCD8;   // belly / wing membrane (lighter)
+    const PE = 0xFFE033;   // eye yellow
+
+    genD("player-idle-r",   32, 48, (g) => drawDragon(g, PP, PD, PB, PE, true,  false));
+    genD("player-idle-l",   32, 48, (g) => drawDragon(g, PP, PD, PB, PE, false, false));
+    genD("player-attack-r", 32, 48, (g) => drawDragon(g, PP, PD, PB, PE, true,  true,  0xFF6600));
+    genD("player-attack-l", 32, 48, (g) => drawDragon(g, PP, PD, PB, PE, false, true,  0xFF6600));
+    genD("player-hurt-r",   32, 48, (g) => drawDragon(g, 0xFFFFFF, 0xBBBBBB, 0xDDDDDD, PE, true));
+    genD("player-hurt-l",   32, 48, (g) => drawDragon(g, 0xFFFFFF, 0xBBBBBB, 0xDDDDDD, PE, false));
+    genD("player-dead",     32, 20, (g) => drawDeadDragon(g, PP, PD));
+
+    // ── Enemy — dark purple NightWing ──
+    const EP = 0x4A1E80;   // primary purple
+    const ED = 0x280E4A;   // dark purple
+    const EB = 0x6A3AAA;   // belly / wing (lighter purple)
+    const EE = 0xFF2222;   // eye red
+
+    genD("enemy-idle-l",   32, 48, (g) => drawDragon(g, EP, ED, EB, EE, false, false));
+    genD("enemy-idle-r",   32, 48, (g) => drawDragon(g, EP, ED, EB, EE, true,  false));
+    genD("enemy-attack-l", 32, 48, (g) => drawDragon(g, EP, ED, EB, EE, false, true,  0xCC1100));
+    genD("enemy-attack-r", 32, 48, (g) => drawDragon(g, EP, ED, EB, EE, true,  true,  0xCC1100));
+    genD("enemy-hurt-l",   32, 48, (g) => drawDragon(g, 0xFFCCCC, 0xBB8888, 0xFFAAAA, EE, false));
+    genD("enemy-dead",     32, 20, (g) => drawDeadDragon(g, EP, ED));
 
     this.scene.start("TitleScene");
   }
