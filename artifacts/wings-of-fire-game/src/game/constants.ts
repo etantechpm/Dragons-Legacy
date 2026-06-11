@@ -1,0 +1,14 @@
+export const TILE = 32;
+export const CANVAS_W = 800;
+export const CANVAS_H = 450;
+export const GRAVITY = 620;
+export const PLAYER_SPEED = 145;
+export const PLAYER_JUMP = -410;
+export const MAX_HP = 3;
+export const ATTACK_RANGE = 62;
+export const ATTACK_DURATION = 250;
+export const ATTACK_COOLDOWN = 700;
+export const ENEMY_ATTACK_COOLDOWN = 1800;
+export const INVINCIBLE_DURATION = 1100;
+export const TOTAL_LEVELS = 3;
+export const FALL_DAMAGE_THRESHOLD = 5 * TILE; // 5 tiles

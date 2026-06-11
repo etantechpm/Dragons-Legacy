@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Wings of Fire: Prince of Persia"
+version = "1.0.0"
+id = "artifacts/wings-of-fire-game"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24071
+
+[services.development]
+run = "pnpm --filter @workspace/wings-of-fire-game run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/wings-of-fire-game", "run", "build" ]
+publicDir = "artifacts/wings-of-fire-game/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24071"
+BASE_PATH = "/"
